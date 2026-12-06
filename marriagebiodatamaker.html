@@ -6,6 +6,8 @@
     <title>Biodata Maker</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <!-- jsPDF for PDF download -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" rel="stylesheet"/>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@800&display=swap" rel="stylesheet">
@@ -174,6 +176,9 @@
             height: 100%;
             object-fit: cover; 
         }
+
+        /* Photo upload fix: make sure hidden really hides these two */
+        #uploadText.hidden, #photoPreviewContainer.hidden { display: none !important; }
         
         #replacePhotoBtn {
             animation: floatBtn 2s ease-in-out infinite;
@@ -253,11 +258,41 @@
             line-height: 1.1;
             z-index: 9999;
         }
+
+        /* ===== NEW: Bold black border everywhere on the website UI =====
+           Thickness is one variable. Change 4px to anything up to 30px.
+           NOT applied on the biodata preview / downloaded PDF. */
+        :root { --site-border: 4px; }
+
+        .clean-input, .clean-btn, .clean-btn-primary { border: var(--site-border) solid #000; }
+        #biodataForm { border: var(--site-border) solid #000; }
+        #dropZone.upload-icon { border: var(--site-border) solid #000; }
+        #uploadText.upload-icon { border: none; box-shadow: none; }
+        #replacePhotoBtn { border: var(--site-border) solid #000; }
+        #optionalFields button { border: var(--site-border) solid #000; }
+        #templateGrid [id^="thumb-"] { border: var(--site-border) solid #000 !important; }
+        #step2 .fixed { border-top: var(--site-border) solid #000; }
+        #sharePopup { border-top: var(--site-border) solid #000; }
+        #cropModal > div { border: var(--site-border) solid #000; }
+        #cropModal button { border: var(--site-border) solid #000; }
+        #sharePopup button { border: var(--site-border) solid #000; }
+
+        /* ===== NEW: Layout editor (drag / resize items in preview) ===== */
+        .draggable-item { transform-origin: top left; }
+        #renderDocument.editing .draggable-item {
+            cursor: move;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #renderDocument.editing .draggable-item:hover { outline: 1px dashed #3b82f6; }
+        #renderDocument .draggable-item.selected-item { outline: 2px dashed #3b82f6; }
     </style>
 </head>
 <body class="antialiased pb-20">
    
-    <section id="headerSection" class="text-left py-8 px-4">
+    <!-- Header is hidden on the first (Azad Helper) page; shown on the details page -->
+    <section id="headerSection" class="text-left py-8 px-4" style="display:none;">
         <h1 class="text-logo">
             Azad vault
         </h1>
@@ -269,7 +304,20 @@
         </p>
     </section>
 
-    <main id="step1" class="step-container active w-full px-4 mt-2">
+    <!-- Landing page (Azad Helper image + Next button) -->
+    <main id="step0" class="step-container active w-full px-4">
+        <div class="max-w-4xl mx-auto flex flex-col items-center justify-center text-center" style="min-height: 80vh;">
+         
+            <img src="https://i.ibb.co/Q7VBB1jX/In-Shot-20261205-223551430.png" alt="In Shot 20261205 223551430" border="0" style="max-width:100%; max-height:60vh; height:auto;">
+            <p class="text-gray-500 text-sm tracking-widest uppercase mt-3">Biodata Maker</p>
+            <button type="button" onclick="goToStep(1)" class="clean-btn-primary font-bold py-3.5 px-10 rounded-full text-lg tracking-wide flex items-center gap-2 transition duration-300 mt-12">
+                Next
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10.293 3.293a1 1 0 011.414 0l6 6a1 1 0 010 1.414l-6 6a1 1 0 01-1.414-1.414L14.586 11H3a1 1 0 110-2h11.586l-4.293-4.293a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
+            </button>
+        </div>
+    </main>
+
+    <main id="step1" class="step-container w-full px-4 mt-2">
         <form id="biodataForm" class="glass-container rounded-2xl p-6 sm:p-10 max-w-4xl mx-auto">
             
             <div class="mb-10 mt-4">
@@ -322,19 +370,32 @@
     <main id="step2" class="step-container relative pt-4">
         
         <div class="max-w-4xl mx-auto glass-container rounded-2xl p-4 mb-6">
+
+            <!-- NEW: Layout editor toolbar -->
+            <div class="flex flex-wrap items-center gap-2 mb-3">
+                <button type="button" id="editToggleBtn" onclick="toggleEditMode()" class="clean-btn py-1.5 px-3 rounded-lg text-sm font-semibold">✏️ Edit Layout</button>
+                <div id="editTools" class="flex-wrap items-center gap-2" style="display:none;">
+                    <button type="button" onclick="scaleSelected(-0.1)" class="clean-btn py-1.5 px-3 rounded-lg text-sm font-semibold" title="Smaller">➖</button>
+                    <button type="button" onclick="scaleSelected(0.1)" class="clean-btn py-1.5 px-3 rounded-lg text-sm font-semibold" title="Bigger">➕</button>
+                    <button type="button" onclick="resetSelected()" class="clean-btn py-1.5 px-3 rounded-lg text-sm font-semibold">Reset item</button>
+                    <button type="button" onclick="resetLayout()" class="clean-btn py-1.5 px-3 rounded-lg text-sm font-semibold">Reset all</button>
+                    <span id="editInfo" class="text-xs text-gray-600 w-full">Photo ya kisi bhi text ko pakad kar kahin bhi khiskayein. Size ke liye pehle usse chuniye, phir ➖ ➕ dabayein.</span>
+                </div>
+            </div>
+
             <div class="preview-wrapper w-full h-[65vh] overflow-auto custom-scrollbar bg-gray-100/50 rounded-lg p-4" id="scrollWrapper">
                 
                 <div class="preview-scale" id="previewScaleBox">
                     <div id="renderDocument" class="biodata-document shadow-xl relative rounded-sm">
                         
-                        <div id="renderPhotoContainer" class="absolute top-12 right-12 w-32 h-40 border-4 border-white shadow-md overflow-hidden hidden z-10">
-                            <img id="renderPhoto" class="w-full h-full object-cover" src="" alt="Profile">
+                        <div id="renderPhotoContainer" data-key="photo" class="draggable-item absolute top-12 right-12 w-32 h-40 border-4 border-white shadow-md overflow-hidden hidden z-10">
+                            <img id="renderPhoto" class="w-full h-full object-cover" src="" alt="Profile" draggable="false">
                         </div>
 
                         <div class="p-16 pt-20 bg-transparent min-h-full z-0">
-                            <div id="religionLine" class="text-center text-orange-600 font-bold text-xl mb-4 hidden"></div>
+                            <div id="religionLine" data-key="religion-line" class="draggable-item text-center text-orange-600 font-bold text-xl mb-4 hidden"></div>
                             
-                            <h1 id="out-name" class="text-4xl font-bold text-gray-900 border-b-2 border-gray-400 pb-2 mb-4 w-max"></h1>
+                            <h1 id="out-name" data-key="name" class="draggable-item text-4xl font-bold text-gray-900 border-b-2 border-gray-400 pb-2 mb-4 w-max"></h1>
                             
                             <div id="dynamic-content-area" class="text-[17px] text-gray-800"></div>
                         </div>
@@ -358,9 +419,10 @@
                 <button onclick="goToStep(1)" class="flex-1 clean-btn py-3 px-6 rounded-xl font-semibold text-center">
                     Cancel
                 </button>
-                <button onclick="downloadImage()" id="downloadBtn" class="flex-1 clean-btn-primary font-bold py-3 px-6 rounded-xl flex items-center justify-center gap-2">
+                <!-- PDF download button (Download Image removed) -->
+                <button onclick="downloadPDF()" id="downloadPdfBtn" class="flex-1 clean-btn-primary font-bold py-3 px-6 rounded-xl flex items-center justify-center gap-2">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" /></svg>
-                    <span id="downloadBtnText">Download Image</span>
+                    <span id="downloadPdfBtnText">Download PDF</span>
                 </button>
             </div>
         </div>
@@ -372,7 +434,7 @@
             <h2 class="text-lg font-bold mb-3 text-center">Crop Photo</h2>
             
             <div class="w-full h-64">
-                <img id="cropImage" class="max-w-full">
+                <img id="cropImage" class="max-w-full" style="display:block; max-width:100%;">
             </div>
 
             <div class="flex gap-3 mt-4">
@@ -389,9 +451,13 @@
             <h3 class="text-gray-800 font-bold mb-3">Share Your Biodata</h3>
 
             <div class="share-menu" id="shareMenu">
-                <div class="toggle" onclick="nativeShare()">
+                <div class="toggle" onclick="sharePDF()">
                     <ion-icon name="share-social"></ion-icon>
                 </div>
+            </div>
+
+            <div class="flex justify-center gap-3 mt-2">
+                <button onclick="sharePDF()" class="clean-btn-primary py-2 px-5 rounded-xl font-semibold text-sm">Share PDF</button>
             </div>
 
             <button onclick="closeSharePopup()" class="mt-4 text-sm text-gray-500">Close</button>
@@ -430,24 +496,43 @@
             { id: 'fatherOcc', label: "Father's Occupation", placeholder: 'E.g., Business, Service', category: 'Family Details' },
             { id: 'motherName', label: "Mother's Name", placeholder: 'Full Name', category: 'Family Details' },
             { id: 'motherOcc', label: "Mother's Occupation", placeholder: 'E.g., Service, Housewife', category: 'Family Details' },
-            { id: 'brothers', label: "Brothers", placeholder: 'E.g., 2', category: 'Family Details' },
-            { id: 'sisters', label: "Sisters", placeholder: 'E.g., 1', category: 'Family Details' },
             // Contact Details
             { id: 'address', label: "Address", placeholder: 'Full residential address', category: 'Contact Details' },
             { id: 'contact', label: "Contact No.", placeholder: 'Phone Number', category: 'Contact Details' },
+        ];
+
+        // NEW: Brother / Sister (name + occupation together, with + to add more)
+        const siblingGroups = [
+            { nameLabel: "Brother's Name", occLabel: "Brother's Occupation", namePh: 'Full Name', occPh: 'E.g., Business, Service' },
+            { nameLabel: "Sister's Name", occLabel: "Sister's Occupation", namePh: 'Full Name', occPh: 'E.g., Student, Housewife' },
         ];
 
         let uploadedPhotoDataUrl = null;
         let selectedTemplateId = null;
         let cropper;
         let rawImageData = null;
-        let generatedImageFile = null;
+        let generatedPdfFile = null;
+
+        // NEW: layout editor state
+        const layoutState = {};   // key -> {x, y, s}
+        let editMode = false;
+        let selectedEl = null;
+        let dragInfo = null;
 
         // Drag & Drop function
         function initDragAndDrop() {
             const dropZone = document.getElementById("dropZone");
             const input = document.getElementById("photoInput");
-            dropZone.addEventListener("click", () => input.click());
+            dropZone.addEventListener("click", (e) => {
+                if (e.target === input) return;
+                input.click();
+            });
+        }
+
+        function hideCropModal() {
+            const m = document.getElementById("cropModal");
+            m.classList.add("hidden");
+            m.classList.remove("flex");
         }
 
         // Main DOM Load
@@ -455,6 +540,7 @@
             initForm();
             initDragAndDrop(); 
             initTemplates();
+            initLayoutEditor();
 
             const replaceBtn = document.getElementById("replacePhotoBtn");
 
@@ -468,11 +554,12 @@
             // Resize
             window.addEventListener('resize', adjustPreviewScale);
 
-            // Photo Upload
+            // Photo Upload (FIXED: this.files[0], modal flex, cropper init order)
             document.getElementById("photoInput").addEventListener("change", function () {
-                const file = this.files;
+                const file = this.files && this.files[0];
                 if (!file) return;
 
+                const input = this;
                 const reader = new FileReader();
 
                 reader.onload = function (e) {
@@ -481,15 +568,18 @@
                     const cropModal = document.getElementById("cropModal");
                     const cropImage = document.getElementById("cropImage");
 
-                    // Set image
-                    cropImage.src = rawImageData;
+                    // Destroy old cropper safely
+                    if (cropper) {
+                        cropper.destroy();
+                        cropper = null;
+                    }
 
                     // Show modal
                     cropModal.classList.remove("hidden");
+                    cropModal.classList.add("flex");
 
                     // Load image before cropper
                     cropImage.onload = function () {
-                        // Destroy old cropper safely
                         if (cropper) {
                             cropper.destroy();
                             cropper = null;
@@ -510,19 +600,31 @@
                             responsive: true
                         });
                     };
+
+                    // Set image (remove first so same photo can be picked again)
+                    cropImage.removeAttribute("src");
+                    cropImage.src = rawImageData;
                 };
 
                 reader.readAsDataURL(file);
+
+                // allow choosing the same file again later
+                input.value = "";
             });
 
             // Cancel
             document.getElementById("cancelCrop").addEventListener("click", () => {
-                document.getElementById("cropModal").classList.add("hidden");
-                if (cropper) cropper.destroy();
+                hideCropModal();
+                if (cropper) {
+                    cropper.destroy();
+                    cropper = null;
+                }
             });
 
             // Apply Crop
             document.getElementById("applyCrop").addEventListener("click", () => {
+                if (!cropper) return;
+
                 const canvas = cropper.getCroppedCanvas({
                     width: 300,
                     height: 400
@@ -539,8 +641,9 @@
                 document.getElementById("replacePhotoBtn").classList.remove("hidden");
 
                 // Close modal
-                document.getElementById("cropModal").classList.add("hidden");
+                hideCropModal();
                 cropper.destroy();
+                cropper = null;
             });
 
             // Replace Photo Button
@@ -576,6 +679,37 @@
                         </div>
                     `;
                 });
+
+                // NEW: Brother / Sister rows (name + occupation, plus icon next to delete)
+                if (cat === 'Family Details') {
+                    siblingGroups.forEach(g => {
+                        html += `
+                        <div class="field-group md:col-span-2 flex items-end gap-2 transition-all duration-300">
+                            <div class="flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm font-semibold text-gray-700 mb-1">${g.nameLabel}</label>
+                                    <input type="text" data-label="${g.nameLabel}" data-category="${cat}" class="w-full px-4 py-2.5 rounded-lg clean-input" placeholder="${g.namePh}">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-semibold text-gray-700 mb-1">${g.occLabel}</label>
+                                    <input type="text" data-label="${g.occLabel}" data-category="${cat}" class="w-full px-4 py-2.5 rounded-lg clean-input" placeholder="${g.occPh}">
+                                </div>
+                            </div>
+                            <button type="button" onclick="addSibling(this)" class="bg-green-50 hover:bg-green-100 text-green-600 hover:text-green-800 p-2.5 rounded-lg border border-green-200 transition duration-200" title="Add more">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                                </svg>
+                            </button>
+                            <button type="button" onclick="removeField(this)" class="bg-red-50 hover:bg-red-100 text-red-500 hover:text-red-700 p-2.5 rounded-lg border border-red-200 transition duration-200" title="Delete Field">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                </svg>
+                            </button>
+                        </div>
+                        `;
+                    });
+                }
+
                 html += `</div>`;
             });
             
@@ -587,6 +721,17 @@
             group.style.opacity = '0';
             group.style.transform = 'scale(0.95)';
             setTimeout(() => group.remove(), 300);
+        }
+
+        // NEW: add one more brother / sister row
+        window.addSibling = function(btn) {
+            const group = btn.closest('.field-group');
+            const clone = group.cloneNode(true);
+            clone.querySelectorAll('input').forEach(i => i.value = '');
+            clone.style.opacity = '0';
+            clone.style.transform = 'none';
+            group.after(clone);
+            requestAnimationFrame(() => { clone.style.opacity = '1'; });
         }
 
         // Template Grid
@@ -665,6 +810,7 @@
             const contentArea = document.getElementById('dynamic-content-area');
             let contentHtml = '';
             const categories = ['Personal Details', 'Family Details', 'Contact Details'];
+            const labelCount = {};
 
             categories.forEach(cat => {
                 let catHtml = '';
@@ -676,7 +822,7 @@
                         const dobFmt = dob.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
                         if(dobFmt !== "Invalid Date") {
                             catHtml += `
-                                <div class="flex border-b border-gray-300/50 pb-2 mb-2">
+                                <div class="draggable-item flex border-b border-gray-300/50 pb-2 mb-2" data-key="row-dob">
                                     <div class="w-44 font-semibold text-gray-700">Date of Birth</div>
                                     <div class="px-2">:</div>
                                     <div class="flex-1 text-gray-900 break-words">${dobFmt}</div>
@@ -689,8 +835,10 @@
                 inputs.forEach(input => {
                     if(input.value.trim() !== '' && input.closest('.field-group')) { 
                         const label = input.getAttribute('data-label');
+                        labelCount[label] = (labelCount[label] || 0) + 1;
+                        const rowKey = 'row-' + label + '-' + labelCount[label];
                         catHtml += `
-                            <div class="flex border-b border-gray-300/50 pb-2 mb-2">
+                            <div class="draggable-item flex border-b border-gray-300/50 pb-2 mb-2" data-key="${rowKey}">
                                 <div class="w-44 font-semibold text-gray-700 whitespace-nowrap">${label}</div>
                                 <div class="px-2">:</div>
                                 <div class="flex-1 text-gray-900 break-words">${input.value}</div>
@@ -700,7 +848,7 @@
 
                 if(catHtml !== '') {
                     contentHtml += `
-                        <div class="mb-6 mt-2">
+                        <div class="draggable-item mb-6 mt-2" data-key="block-${cat}">
                             <h3 class="text-xl font-bold text-orange-600 border-b-2 border-orange-300 inline-block pr-10 mb-3">${cat}</h3>
                             <div class="pl-2 space-y-1">
                                 ${catHtml}
@@ -712,7 +860,89 @@
 
             contentArea.innerHTML = contentHtml;
 
+            // NEW: re-apply saved layout positions
+            selectItem(null);
+            document.querySelectorAll('#renderDocument .draggable-item').forEach(applyItemTransform);
+
             if(selectedTemplateId) applyTemplate(selectedTemplateId);
+        }
+
+        // ===== NEW: Layout editor =====
+        function applyItemTransform(el) {
+            const st = layoutState[el.dataset.key];
+            if (!st) { el.style.transform = ''; return; }
+            el.style.transform = `translate(${st.x}px, ${st.y}px) scale(${st.s})`;
+        }
+
+        function selectItem(el) {
+            if (selectedEl) selectedEl.classList.remove('selected-item');
+            selectedEl = el;
+            if (el) el.classList.add('selected-item');
+        }
+
+        window.toggleEditMode = function() {
+            editMode = !editMode;
+            const doc = document.getElementById('renderDocument');
+            doc.classList.toggle('editing', editMode);
+            document.getElementById('editTools').style.display = editMode ? 'flex' : 'none';
+            document.getElementById('editToggleBtn').innerText = editMode ? '✅ Done' : '✏️ Edit Layout';
+            if (!editMode) selectItem(null);
+        }
+
+        window.scaleSelected = function(delta) {
+            if (!selectedEl) { alert('Pehle photo ya koi text chuniye.'); return; }
+            const key = selectedEl.dataset.key;
+            const st = layoutState[key] || (layoutState[key] = { x: 0, y: 0, s: 1 });
+            st.s = Math.min(3, Math.max(0.3, Math.round((st.s + delta) * 100) / 100));
+            applyItemTransform(selectedEl);
+        }
+
+        window.resetSelected = function() {
+            if (!selectedEl) return;
+            delete layoutState[selectedEl.dataset.key];
+            applyItemTransform(selectedEl);
+        }
+
+        window.resetLayout = function() {
+            Object.keys(layoutState).forEach(k => delete layoutState[k]);
+            document.querySelectorAll('#renderDocument .draggable-item').forEach(applyItemTransform);
+        }
+
+        function initLayoutEditor() {
+            const doc = document.getElementById('renderDocument');
+
+            doc.addEventListener('pointerdown', (e) => {
+                if (!editMode) return;
+                const el = e.target.closest('.draggable-item');
+                if (!el) { selectItem(null); return; }
+
+                e.preventDefault();
+                selectItem(el);
+
+                const key = el.dataset.key;
+                const st = layoutState[key] || (layoutState[key] = { x: 0, y: 0, s: 1 });
+
+                // on-screen scale of the parent space (preview zoom + parent block scale)
+                const rect = el.getBoundingClientRect();
+                const k = ((el.offsetWidth ? rect.width / el.offsetWidth : 1) / st.s) || 1;
+
+                dragInfo = { el, key, sx: e.clientX, sy: e.clientY, ox: st.x, oy: st.y, k, id: e.pointerId };
+                try { el.setPointerCapture(e.pointerId); } catch (_) {}
+            });
+
+            doc.addEventListener('pointermove', (e) => {
+                if (!dragInfo || e.pointerId !== dragInfo.id) return;
+                const st = layoutState[dragInfo.key];
+                st.x = dragInfo.ox + (e.clientX - dragInfo.sx) / dragInfo.k;
+                st.y = dragInfo.oy + (e.clientY - dragInfo.sy) / dragInfo.k;
+                applyItemTransform(dragInfo.el);
+            });
+
+            const endDrag = (e) => {
+                if (dragInfo && e.pointerId === dragInfo.id) dragInfo = null;
+            };
+            doc.addEventListener('pointerup', endDrag);
+            doc.addEventListener('pointercancel', endDrag);
         }
 
         // Flow & Scalable Stable Preview
@@ -753,47 +983,66 @@
             }
         }
 
-        // Download Image (html2canvas)
-        window.downloadImage = async function() {
-            const btn = document.getElementById('downloadBtn');
-            const btnText = document.getElementById('downloadBtnText');
+        // Download PDF (html2canvas + jsPDF)
+        window.downloadPDF = async function() {
+            const btn = document.getElementById('downloadPdfBtn');
+            const btnText = document.getElementById('downloadPdfBtnText');
             const originalText = btnText.innerText;
-            
+
             btnText.innerHTML = 'Generating... <span class="animate-pulse">⏳</span>';
             btn.classList.add('opacity-50', 'pointer-events-none');
 
             const elementToCapture = document.getElementById('renderDocument');
-            
+
             const originalTransform = elementToCapture.style.transform;
             elementToCapture.style.transform = 'scale(1)';
-            
+
+            // hide editor outlines so they never appear in the PDF
+            const wasEditing = editMode;
+            const prevSelected = selectedEl;
+            elementToCapture.classList.remove('editing');
+            if (prevSelected) prevSelected.classList.remove('selected-item');
+
             try {
                 await new Promise(r => setTimeout(r, 150));
 
                 const canvas = await html2canvas(elementToCapture, {
-                    scale: 2, 
-                    useCORS: true, 
+                    scale: 2,
+                    useCORS: true,
                     backgroundColor: "#ffffff",
                     allowTaint: true
                 });
-                const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
-                generatedImageFile = new File([blob], "biodata.png", { type: "image/png" });
-                const imgData = URL.createObjectURL(blob);
+
+                const { jsPDF } = window.jspdf;
+                const pageW = 210; // A4 width in mm
+                const imgH = (canvas.height * pageW) / canvas.width;
+                const pageH = Math.max(297, imgH); // A4 height, grows only if content is taller
+
+                const pdf = new jsPDF({
+                    orientation: 'portrait',
+                    unit: 'mm',
+                    format: [pageW, pageH]
+                });
+                pdf.addImage(canvas.toDataURL('image/jpeg', 0.95), 'JPEG', 0, 0, pageW, imgH);
+
                 const nameStr = document.getElementById('nameInput').value || 'User';
-                
-                const link = document.createElement('a');
-                link.download = `${nameStr.replace(/\s+/g, '_')}_Biodata.png`;
-                link.href = imgData;
-                link.click();
+                const fileName = `${nameStr.replace(/\s+/g, '_')}_Biodata.pdf`;
+
+                const pdfBlob = pdf.output('blob');
+                generatedPdfFile = new File([pdfBlob], fileName, { type: "application/pdf" });
+
+                pdf.save(fileName);
 
             } catch (error) {
-                console.error("Download Error:", error);
-                alert("An error occurred during image generation. Please ensure you are running on a local server.");
+                console.error("PDF Error:", error);
+                alert("An error occurred during PDF generation. Please ensure you are running on a local server.");
             } finally {
                 elementToCapture.style.transform = originalTransform;
+                if (wasEditing) elementToCapture.classList.add('editing');
+                if (prevSelected) prevSelected.classList.add('selected-item');
                 btnText.innerText = originalText;
                 btn.classList.remove('opacity-50', 'pointer-events-none');
-                
+
                 // Show share popup
                 openSharePopup();
             }
@@ -828,18 +1077,18 @@
             document.getElementById("sharePopup").classList.add("hidden");
         }
 
-        // Share Links
-        async function nativeShare() {
-            if (!generatedImageFile) {
-                alert("Please download the image first!");
+        // Share PDF
+        async function sharePDF() {
+            if (!generatedPdfFile) {
+                alert("Please download the PDF first!");
                 return;
             }
 
-            if (navigator.canShare && navigator.canShare({ files: [generatedImageFile] })) {
+            if (navigator.canShare && navigator.canShare({ files: [generatedPdfFile] })) {
                 try {
                     await navigator.share({
                         title: "My Biodata",
-                        files: [generatedImageFile]
+                        files: [generatedPdfFile]
                     });
                 } catch (err) {
                     console.log(err);
